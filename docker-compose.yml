@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: hub
+    ports:
+      - "5432:5432"
+    volumes:
+      - hub-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  localstack:
+    # Last community image that starts without a LocalStack account.
+    # Current localstack/localstack tags require LOCALSTACK_AUTH_TOKEN.
+    image: localstack/localstack:4.14.0
+    environment:
+      SERVICES: sqs
+      DEFAULT_REGION: us-east-1
+      PERSISTENCE: "0"
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/hub
+      DATABASE_USER: hub
+      DATABASE_PASSWORD: hub
+      JWT_SECRET: ${JWT_SECRET:-local-demo-only-jwt-secret-32bytes}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-demo-only-webhook-secret}
+      DEMO_MODE: "true"
+      CORS_ORIGIN: http://localhost:3000
+      FRONTEND_BASE_URL: http://localhost:3000
+      PUBLIC_BASE_URL: http://localhost:8080
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT: http://localstack:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_QUEUE: hub-events
+      SQS_DLQ: hub-events-dlq
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        API_PROXY: http://backend:8080
+    environment:
+      API_PROXY: http://backend:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  hub-pg:
