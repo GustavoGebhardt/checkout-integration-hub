@@ -1,0 +1,4 @@
+INSERT INTO integration_events (id, event_key, event_type, status, payload, correlation_id, attempt_count, max_attempts, next_attempt_at, last_error, created_at, updated_at, completed_at) VALUES
+('66666666-6666-6666-6666-666666666730', 'lead.captured:demo-day-29c', 'lead.captured', 'PROCESSED', '{"name":"André Valente","email":"andre.valente@example.com","demoScenario":"SUCCESS"}', 'André Valente', 1, 5, NULL, NULL, '2026-12-29T02:05:00Z', '2026-12-29T02:05:04Z', '2026-12-29T02:05:04Z'),
+('66666666-6666-6666-6666-666666666731', 'payment.paid:demo-day-29d', 'payment.paid', 'PROCESSED', '{"publicCode":"AURORA30","name":"André Valente","email":"andre.valente@example.com","amountCents":49700,"currency":"BRL","method":"PIX","demoScenario":"SUCCESS"}', 'AURORA30', 1, 5, NULL, NULL, '2026-12-29T02:18:00Z', '2026-12-29T02:18:05Z', '2026-12-29T02:18:05Z')
+ON CONFLICT (id) DO NOTHING;

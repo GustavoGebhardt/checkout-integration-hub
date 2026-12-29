@@ -71,30 +71,54 @@ class CheckoutFlowIT {
                 .body(JsonNode.class);
         assertThat(lead.get("email").asString()).isEqualTo("nina.alves@example.com");
 
-        JsonNode token = client.post().uri("/api/sandbox/tokenize")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of(
-                        "holder", "Nina Alves",
-                        "number", "4242424242424242",
-                        "expiry", "12/30",
-                        "cvv", "123"
-                ))
-                .retrieve()
-                .body(JsonNode.class);
-        assertThat(token.get("last4").asString()).isEqualTo("4242");
-        assertThat(token.toString()).doesNotContain("4242424242424242");
+        try {
+            client.post().uri("/api/sandbox/tokenize")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "holder", "Nina Alves",
+                            "number", "4242424242424242",
+                            "expiry", "12/30",
+                            "cvv", "123"
+                    ))
+                    .retrieve()
+                    .body(JsonNode.class);
+            throw new AssertionError("raw card data must be rejected");
+        } catch (Exception ex) {
+            assertThat(ex.getMessage()).contains("400");
+        }
 
+        try {
+            client.post().uri("/api/checkout")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "name", "Nina Alves",
+                            "email", "nina.alves@example.com",
+                            "method", "CARD",
+                            "number", "4242424242424242",
+                            "cvv", "123",
+                            "paymentToken", "sbx1.visa.4242.ok.abc12345"
+                    ))
+                    .retrieve()
+                    .body(JsonNode.class);
+            throw new AssertionError("checkout must reject card number and CVV");
+        } catch (Exception ex) {
+            assertThat(ex.getMessage()).contains("400");
+        }
+
+        String paymentToken = "sbx1.visa.4242.ok.abc12345";
         JsonNode checkout = client.post().uri("/api/checkout")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
                         "name", "Nina Alves",
                         "email", "nina.alves@example.com",
                         "method", "CARD",
-                        "paymentToken", token.get("token").asString(),
+                        "paymentToken", paymentToken,
                         "demoScenario", "SUCCESS"
                 ))
                 .retrieve()
                 .body(JsonNode.class);
+        assertThat(checkout.toString()).doesNotContain("4242424242424242");
+        assertThat(checkout.toString()).doesNotContain("\"cvv\"");
         String code = checkout.get("publicCode").asString();
 
         JsonNode paid = awaitPaid(client, code);

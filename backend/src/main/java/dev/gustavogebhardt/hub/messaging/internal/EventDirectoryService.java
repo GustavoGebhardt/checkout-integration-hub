@@ -65,7 +65,7 @@ public class EventDirectoryService implements EventDirectory {
         IntegrationEventEntity event = events.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Evento não encontrado."));
         if (!"DEAD".equals(event.getStatus()) && !"RETRYING".equals(event.getStatus())) {
-            throw ApiException.conflict("NOT_RETRYABLE", "Só é possível reenviar eventos com falha ou na fila de mortos.");
+            throw ApiException.conflict("NOT_RETRYABLE", "Só é possível reenviar eventos com falha ou falha definitiva.");
         }
         event.markQueuedForRetry(clock.instant());
         eventQueue.publish("{\"eventKey\":\"" + event.getEventKey() + "\"}");
@@ -120,6 +120,7 @@ public class EventDirectoryService implements EventDirectory {
                 event.getEventType(),
                 event.getStatus(),
                 event.getCorrelationId(),
+                referenceOf(event),
                 event.getAttemptCount(),
                 event.getMaxAttempts(),
                 event.getLastError(),
@@ -130,5 +131,33 @@ public class EventDirectoryService implements EventDirectory {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    private static String referenceOf(IntegrationEventEntity event) {
+        String payload = event.getPayload() == null ? "" : event.getPayload();
+        String publicCode = jsonField(payload, "publicCode");
+        if (publicCode != null) {
+            return publicCode;
+        }
+        String name = jsonField(payload, "name");
+        if (name != null) {
+            return name;
+        }
+        String correlation = event.getCorrelationId();
+        if (correlation != null && correlation.matches("[0-9a-fA-F-]{36}")) {
+            return "Lead";
+        }
+        return correlation;
+    }
+
+    private static String jsonField(String payload, String field) {
+        String marker = "\"" + field + "\":\"";
+        int start = payload.indexOf(marker);
+        if (start < 0) {
+            return null;
+        }
+        int from = start + marker.length();
+        int end = payload.indexOf('"', from);
+        return end > from ? payload.substring(from, end) : null;
     }
 }

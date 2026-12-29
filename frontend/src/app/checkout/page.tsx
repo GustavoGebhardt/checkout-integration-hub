@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { api, RequestError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
+import { createSandboxToken } from "@/lib/sandboxToken";
 
 type OfferResponse = {
   offer: { priceCents: number; currency: string; name: string };
@@ -51,16 +52,12 @@ export default function CheckoutPage() {
     try {
       let paymentToken: string | undefined;
       if (method === "CARD") {
-        const token = await api<{ token: string }>("/api/sandbox/tokenize", {
-          method: "POST",
-          body: JSON.stringify({
-            holder: form.get("holder"),
-            number: form.get("number"),
-            expiry: form.get("expiry"),
-            cvv: form.get("cvv"),
-          }),
-        });
-        paymentToken = token.token;
+        paymentToken = createSandboxToken({
+          holder: String(form.get("holder") ?? ""),
+          number: String(form.get("number") ?? ""),
+          expiry: String(form.get("expiry") ?? ""),
+          cvv: String(form.get("cvv") ?? ""),
+        }).token;
       }
       const created = await api<CheckoutView>("/api/checkout", {
         method: "POST",
@@ -75,7 +72,7 @@ export default function CheckoutPage() {
       });
       setCheckout(created);
     } catch (err) {
-      setError(err instanceof RequestError ? err.message : t("error"));
+      setError(err instanceof RequestError || err instanceof Error ? err.message : t("error"));
     } finally {
       setBusy(false);
     }
@@ -99,12 +96,15 @@ export default function CheckoutPage() {
     <>
       <SiteHeader />
       <main className="shell section grid-2">
-        <div>
+        <aside className="panel summary">
           <div className="kicker">{t("checkoutTitle")}</div>
-          <h1>{t("heroTitle")}</h1>
+          <h1>{t("summaryTitle")}</h1>
           <p className="lead">{t("checkoutLead")}</p>
-          {offer ? <p className="price">{formatMoney(offer.offer.priceCents, offer.offer.currency, locale)}</p> : <p>{t("loading")}</p>}
-        </div>
+          <dl>
+            <div><dt>{t("summaryItem")}</dt><dd>{offer ? formatMoney(offer.offer.priceCents, offer.offer.currency, locale) : t("loading")}</dd></div>
+            <div><dt>{t("summaryAccess")}</dt><dd>{t("summaryPay")}</dd></div>
+          </dl>
+        </aside>
 
         {checkout?.orderStatus === "PAID" ? (
           <section className="panel" style={{ padding: 22 }}>

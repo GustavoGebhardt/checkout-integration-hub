@@ -10,7 +10,7 @@ import { formatMoney, formatWhen } from "@/lib/money";
 type User = { email: string; displayName: string };
 type Kpis = { leads: number; paidOrders: number; events: number; processed: number; retrying: number; dead: number; queued: number };
 type EventSummary = {
-  id: string; eventKey: string; eventType: string; status: string; correlationId?: string;
+  id: string; eventKey: string; eventType: string; status: string; correlationId?: string; reference?: string;
   attemptCount: number; maxAttempts: number; lastError?: string; createdAt: string;
 };
 type EventDetail = {
@@ -156,28 +156,33 @@ export default function DashboardPage() {
 
         {tab === "events" ? (
           <>
-            <div className="row" style={{ marginBottom: 12 }}>
-              <select aria-label={t("status")} value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="">{t("all")}</option>
-                <option value="QUEUED">{labelFor("QUEUED", locale)}</option>
-                <option value="PROCESSED">{labelFor("PROCESSED", locale)}</option>
-                <option value="RETRYING">{labelFor("RETRYING", locale)}</option>
-                <option value="DEAD">{labelFor("DEAD", locale)}</option>
-              </select>
-              <select aria-label={t("type")} value={type} onChange={(e) => setType(e.target.value)}>
-                <option value="">{t("all")}</option>
-                <option value="lead.captured">{labelFor("lead.captured", locale)}</option>
-                <option value="payment.paid">{labelFor("payment.paid", locale)}</option>
-              </select>
+            <div className="filters">
+              <label>{t("status")}
+                <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">{t("all")}</option>
+                  <option value="QUEUED">{labelFor("QUEUED", locale)}</option>
+                  <option value="PROCESSED">{labelFor("PROCESSED", locale)}</option>
+                  <option value="RETRYING">{labelFor("RETRYING", locale)}</option>
+                  <option value="DEAD">{labelFor("DEAD", locale)}</option>
+                </select>
+              </label>
+              <label>{t("type")}
+                <select value={type} onChange={(e) => setType(e.target.value)}>
+                  <option value="">{t("all")}</option>
+                  <option value="lead.captured">{labelFor("lead.captured", locale)}</option>
+                  <option value="payment.paid">{labelFor("payment.paid", locale)}</option>
+                </select>
+              </label>
             </div>
             {events.length === 0 ? <p className="state">{t("empty")}</p> : (
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>{t("type")}</th><th>{t("status")}</th><th>{t("when")}</th><th>{t("attempts")}</th><th></th></tr></thead>
+                  <thead><tr><th>{t("type")}</th><th>{t("reference")}</th><th>{t("status")}</th><th>{t("when")}</th><th>{t("attempts")}</th><th></th></tr></thead>
                   <tbody>
                     {events.map((event) => (
                       <tr key={event.id}>
-                        <td><button className="ghost" type="button" onClick={() => openDetail(event.id)}>{labelFor(event.eventType, locale)}</button><div>{event.correlationId}</div></td>
+                        <td><button className="ghost" type="button" onClick={() => openDetail(event.id)}>{labelFor(event.eventType, locale)}</button></td>
+                        <td>{event.reference ?? event.correlationId}</td>
                         <td><span className={`badge ${event.status}`}>{labelFor(event.status, locale)}</span></td>
                         <td>{formatWhen(event.createdAt, locale)}</td>
                         <td>{event.attemptCount}/{event.maxAttempts}</td>
@@ -191,7 +196,7 @@ export default function DashboardPage() {
             {detail ? (
               <section className="panel detail" id="event-detail">
                 <h2>{labelFor(detail.event.eventType, locale)}</h2>
-                <p>{labelFor(detail.event.status, locale)} · {formatWhen(detail.event.createdAt, locale)}</p>
+                <p>{detail.event.reference ?? detail.event.correlationId} · {labelFor(detail.event.status, locale)} · {formatWhen(detail.event.createdAt, locale)}</p>
                 <p>{detail.event.lastError}</p>
                 <h3>{t("payload")}</h3>
                 <pre>{detail.payload}</pre>

@@ -38,7 +38,7 @@ Sandbox cards:
 - Approved: `4242 4242 4242 4242`, any future expiry, any 3-digit CVV
 - Declined: a valid number ending in `0002`, for example `4000 0000 0000 0002`
 
-The checkout sends the card number only to the sandbox tokenizer. The order stores brand and last four digits.
+The browser turns the test card into a sandbox token. The API receives that token only. The order stores brand and last four digits.
 
 ## Architecture
 
@@ -115,7 +115,7 @@ Copy `.env.example` when you want to override compose defaults. Do not commit a 
 | `EMAIL_MODE` | `simulated` | `smtp` uses the SMTP settings |
 | `AWS_ENDPOINT` | LocalStack | Leave empty to use real AWS SQS |
 
-Live use needs a Stripe account with Payment Element or Stripe.js, a webhook endpoint at `/api/webhooks/stripe`, SMTP or another mail provider, a CRM HTTP endpoint, and AWS credentials with access to the queue and dead-letter queue. Card numbers must stay with Stripe.js. This API rejects raw card tokenization when Stripe is enabled.
+Live use needs a Stripe account with Payment Element or Stripe.js, a webhook endpoint at `/api/webhooks/stripe`, SMTP or another mail provider, a CRM HTTP endpoint, and AWS credentials with access to the queue and dead-letter queue. Card numbers and CVV stay in the browser. This API rejects raw card data.
 
 ## Tests
 

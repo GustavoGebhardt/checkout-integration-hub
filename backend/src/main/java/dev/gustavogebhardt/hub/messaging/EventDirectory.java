@@ -27,6 +27,7 @@ public interface EventDirectory {
             String eventType,
             String status,
             String correlationId,
+            String reference,
             int attemptCount,
             int maxAttempts,
             String lastError,
