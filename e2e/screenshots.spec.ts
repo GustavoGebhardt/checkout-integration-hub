@@ -29,7 +29,9 @@ test("capture portfolio screenshots", async ({ page }) => {
   await page.screenshot({ path: path.join(shots, "dashboard.png"), fullPage: false });
 
   await page.getByLabel("Status").selectOption("DEAD");
+  await page.getByText("AURORA14").waitFor();
   await page.getByRole("button", { name: "Pagamento confirmado" }).first().click();
+  await page.getByText("AURORA14").nth(1).waitFor();
   await page.locator("#event-detail").waitFor();
   await page.locator("#event-detail").scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(shots, "event-detail.png"), fullPage: false });
