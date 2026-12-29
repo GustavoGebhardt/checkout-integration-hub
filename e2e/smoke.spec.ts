@@ -24,5 +24,6 @@ test("lead, card checkout, and dashboard timeline", async ({ page }) => {
   await page.locator('input[name="password"]').fill("AuroraDemo!2026");
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "payment.paid" }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "Eventos por dia" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pagamento confirmado" }).first()).toBeVisible({ timeout: 20_000 });
 });

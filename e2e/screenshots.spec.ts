@@ -24,10 +24,12 @@ test("capture portfolio screenshots", async ({ page }) => {
   await page.locator('input[name="password"]').fill("AuroraDemo!2026");
   await page.getByRole("button", { name: "Entrar" }).click();
   await page.getByRole("heading", { name: "Painel" }).waitFor();
-  await page.getByRole("button", { name: "payment.paid" }).first().waitFor();
+  await page.getByRole("heading", { name: "Eventos por dia" }).waitFor();
+  await page.getByRole("button", { name: "Pagamento confirmado" }).first().waitFor();
   await page.screenshot({ path: path.join(shots, "dashboard.png"), fullPage: false });
 
-  await page.getByRole("button", { name: "payment.paid" }).first().click();
+  await page.getByLabel("Status").selectOption("DEAD");
+  await page.getByRole("button", { name: "Pagamento confirmado" }).first().click();
   await page.locator("#event-detail").waitFor();
   await page.locator("#event-detail").scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(shots, "event-detail.png"), fullPage: false });

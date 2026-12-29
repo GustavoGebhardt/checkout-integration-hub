@@ -2,6 +2,7 @@ package dev.gustavogebhardt.hub.ops.internal;
 
 import dev.gustavogebhardt.hub.commerce.CommerceApi;
 import dev.gustavogebhardt.hub.messaging.EventDirectory;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -37,6 +38,11 @@ public class DashboardController {
                 eventKpis.dead(),
                 eventKpis.queued()
         );
+    }
+
+    @GetMapping("/series")
+    public List<EventDirectory.DayBucket> series() {
+        return events.series();
     }
 
     @GetMapping("/events")

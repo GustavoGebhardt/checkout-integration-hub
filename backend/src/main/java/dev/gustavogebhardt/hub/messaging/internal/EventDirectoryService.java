@@ -4,6 +4,12 @@ import dev.gustavogebhardt.hub.messaging.EventDirectory;
 import dev.gustavogebhardt.hub.messaging.EventQueue;
 import dev.gustavogebhardt.hub.shared.ApiException;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -75,6 +81,36 @@ public class EventDirectoryService implements EventDirectory {
         long queued = events.countByStatus("QUEUED");
         long processing = events.countByStatus("PROCESSING");
         return new Kpis(events.count(), processed, retrying, dead, queued, processing);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DayBucket> series() {
+        ZoneId zone = ZoneId.of("America/Sao_Paulo");
+        LocalDate today = LocalDate.now(clock.withZone(zone));
+        Map<LocalDate, long[]> buckets = new LinkedHashMap<>();
+        for (int offset = 13; offset >= 0; offset--) {
+            buckets.put(today.minusDays(offset), new long[5]);
+        }
+        for (IntegrationEventEntity event : events.findAll()) {
+            LocalDate day = event.getCreatedAt().atZone(zone).toLocalDate();
+            long[] counts = buckets.get(day);
+            if (counts == null) {
+                continue;
+            }
+            counts[4]++;
+            switch (event.getStatus()) {
+                case "PROCESSED" -> counts[0]++;
+                case "RETRYING" -> counts[1]++;
+                case "DEAD" -> counts[2]++;
+                case "QUEUED", "PROCESSING" -> counts[3]++;
+                default -> {
+                }
+            }
+        }
+        List<DayBucket> series = new ArrayList<>();
+        buckets.forEach((day, counts) -> series.add(new DayBucket(day.toString(), counts[0], counts[1], counts[2], counts[3], counts[4])));
+        return series;
     }
 
     private EventSummary toSummary(IntegrationEventEntity event) {

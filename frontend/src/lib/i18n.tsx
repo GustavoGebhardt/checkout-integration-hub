@@ -88,6 +88,10 @@ const dict = {
     when: "Quando",
     amount: "Valor",
     backHome: "Voltar à página do curso",
+    chartTitle: "Eventos por dia",
+    chartLead: "Contagem dos eventos gravados, no fuso de São Paulo.",
+    declined: "Pagamento recusado.",
+    noError: "sem erro",
   },
   en: {
     brand: "Aurora Hub",
@@ -172,6 +176,10 @@ const dict = {
     when: "When",
     amount: "Amount",
     backHome: "Back to the course page",
+    chartTitle: "Events by day",
+    chartLead: "Counts from stored events, in the São Paulo time zone.",
+    declined: "Payment declined.",
+    noError: "no error",
   },
 } as const;
 

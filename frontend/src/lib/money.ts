@@ -6,5 +6,6 @@ export function formatWhen(iso: string, locale = "pt-BR"): string {
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "short",
     timeStyle: "short",
+    timeZone: "America/Sao_Paulo",
   }).format(new Date(iso));
 }

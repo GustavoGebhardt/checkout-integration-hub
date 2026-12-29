@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { api, RequestError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { labelFor } from "@/lib/labels";
 import { formatMoney, formatWhen } from "@/lib/money";
 
 type User = { email: string; displayName: string };
@@ -20,6 +21,7 @@ type EventDetail = {
 type Page<T> = { content: T[] };
 type Lead = { id: string; name: string; email: string; createdAt: string };
 type Order = { id: string; publicCode: string; customerName: string; status: string; paymentMethod: string; amountCents: number; createdAt: string };
+type DayBucket = { day: string; processed: number; retrying: number; dead: number; queued: number; total: number };
 
 export default function DashboardPage() {
   const { t, locale } = useI18n();
@@ -27,6 +29,7 @@ export default function DashboardPage() {
   const [booting, setBooting] = useState(true);
   const [loginError, setLoginError] = useState("");
   const [kpis, setKpis] = useState<Kpis | null>(null);
+  const [series, setSeries] = useState<DayBucket[]>([]);
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -42,13 +45,16 @@ export default function DashboardPage() {
       const params = new URLSearchParams();
       if (status) params.set("status", status);
       if (type) params.set("type", type);
-      const [kpiData, eventPage, leadPage, orderPage] = await Promise.all([
+      params.set("size", "50");
+      const [kpiData, seriesData, eventPage, leadPage, orderPage] = await Promise.all([
         api<Kpis>("/api/dashboard/kpis"),
+        api<DayBucket[]>("/api/dashboard/series"),
         api<Page<EventSummary>>(`/api/dashboard/events?${params}`),
-        api<Page<Lead>>("/api/dashboard/leads"),
-        api<Page<Order>>("/api/dashboard/orders"),
+        api<Page<Lead>>("/api/dashboard/leads?size=50"),
+        api<Page<Order>>("/api/dashboard/orders?size=50"),
       ]);
       setKpis(kpiData);
+      setSeries(seriesData);
       setEvents(eventPage.content);
       setLeads(leadPage.content);
       setOrders(orderPage.content);
@@ -123,7 +129,7 @@ export default function DashboardPage() {
       <main className="shell section">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div>
-            <div className="kicker">{user.displayName}</div>
+            <div className="kicker">{user.email === "operacao@aurora.demo" && locale === "en" ? "Aurora Operations" : user.displayName}</div>
             <h1>{t("navPanel")}</h1>
           </div>
           <button className="ghost" type="button" onClick={async () => { await api("/api/auth/logout", { method: "POST" }); setUser(null); }}>{t("logout")}</button>
@@ -140,6 +146,7 @@ export default function DashboardPage() {
             <article className="panel kpi"><span>{t("dead")}</span><strong>{kpis.dead}</strong></article>
           </div>
         ) : null}
+        {series.length > 0 ? <EventChart series={series} title={t("chartTitle")} lead={t("chartLead")} locale={locale} /> : null}
 
         <div className="row" style={{ marginBottom: 12 }}>
           <button className={`choice ${tab === "events" ? "active" : ""}`} type="button" onClick={() => setTab("events")}>{t("timeline")}</button>
@@ -152,26 +159,27 @@ export default function DashboardPage() {
             <div className="row" style={{ marginBottom: 12 }}>
               <select aria-label={t("status")} value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">{t("all")}</option>
-                <option value="QUEUED">QUEUED</option>
-                <option value="PROCESSED">PROCESSED</option>
-                <option value="RETRYING">RETRYING</option>
-                <option value="DEAD">DEAD</option>
+                <option value="QUEUED">{labelFor("QUEUED", locale)}</option>
+                <option value="PROCESSED">{labelFor("PROCESSED", locale)}</option>
+                <option value="RETRYING">{labelFor("RETRYING", locale)}</option>
+                <option value="DEAD">{labelFor("DEAD", locale)}</option>
               </select>
               <select aria-label={t("type")} value={type} onChange={(e) => setType(e.target.value)}>
                 <option value="">{t("all")}</option>
-                <option value="lead.captured">lead.captured</option>
-                <option value="payment.paid">payment.paid</option>
+                <option value="lead.captured">{labelFor("lead.captured", locale)}</option>
+                <option value="payment.paid">{labelFor("payment.paid", locale)}</option>
               </select>
             </div>
             {events.length === 0 ? <p className="state">{t("empty")}</p> : (
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>{t("type")}</th><th>{t("status")}</th><th>{t("attempts")}</th><th></th></tr></thead>
+                  <thead><tr><th>{t("type")}</th><th>{t("status")}</th><th>{t("when")}</th><th>{t("attempts")}</th><th></th></tr></thead>
                   <tbody>
                     {events.map((event) => (
                       <tr key={event.id}>
-                        <td><button className="ghost" type="button" onClick={() => openDetail(event.id)}>{event.eventType}</button><div>{event.correlationId}</div></td>
-                        <td><span className={`badge ${event.status}`}>{event.status}</span></td>
+                        <td><button className="ghost" type="button" onClick={() => openDetail(event.id)}>{labelFor(event.eventType, locale)}</button><div>{event.correlationId}</div></td>
+                        <td><span className={`badge ${event.status}`}>{labelFor(event.status, locale)}</span></td>
+                        <td>{formatWhen(event.createdAt, locale)}</td>
                         <td>{event.attemptCount}/{event.maxAttempts}</td>
                         <td>{event.status === "DEAD" || event.status === "RETRYING" ? <button className="primary" type="button" onClick={() => retry(event.id)}>{t("retry")}</button> : null}</td>
                       </tr>
@@ -182,13 +190,14 @@ export default function DashboardPage() {
             )}
             {detail ? (
               <section className="panel detail" id="event-detail">
-                <h2>{detail.event.eventType}</h2>
+                <h2>{labelFor(detail.event.eventType, locale)}</h2>
+                <p>{labelFor(detail.event.status, locale)} · {formatWhen(detail.event.createdAt, locale)}</p>
                 <p>{detail.event.lastError}</p>
                 <h3>{t("payload")}</h3>
                 <pre>{detail.payload}</pre>
                 <h3>{t("attempts")}</h3>
                 {detail.attempts.length === 0 ? <p className="state">{t("empty")}</p> : detail.attempts.map((attempt) => (
-                  <p key={attempt.attemptNumber}>#{attempt.attemptNumber} · {attempt.status} · {attempt.errorMessage ?? "ok"}</p>
+                  <p key={attempt.attemptNumber}>#{attempt.attemptNumber} · {labelFor(attempt.status, locale)} · {formatWhen(attempt.startedAt, locale)} · {attempt.errorMessage ?? t("noError")}</p>
                 ))}
               </section>
             ) : null}
@@ -206,11 +215,41 @@ export default function DashboardPage() {
         {tab === "orders" ? (
           orders.length === 0 ? <p className="state">{t("empty")}</p> : (
             <div className="table-wrap"><table><thead><tr><th>{t("order")}</th><th>{t("name")}</th><th>{t("status")}</th><th>{t("amount")}</th></tr></thead>
-              <tbody>{orders.map((order) => <tr key={order.id}><td>{order.publicCode}</td><td>{order.customerName}</td><td>{order.status} · {order.paymentMethod}</td><td>{formatMoney(order.amountCents, "BRL", locale)}</td></tr>)}</tbody>
+              <tbody>{orders.map((order) => <tr key={order.id}><td>{order.publicCode}</td><td>{order.customerName}</td><td>{labelFor(order.status, locale)} · {labelFor(order.paymentMethod, locale)}</td><td>{formatMoney(order.amountCents, "BRL", locale)}</td></tr>)}</tbody>
             </table></div>
           )
         ) : null}
       </main>
     </>
+  );
+}
+
+function EventChart({ series, title, lead, locale }: { series: DayBucket[]; title: string; lead: string; locale: "pt-BR" | "en" }) {
+  const peak = Math.max(1, ...series.map((day) => day.total));
+  return (
+    <section className="panel chart">
+      <h2>{title}</h2>
+      <p className="lead">{lead}</p>
+      <div className="chart-bars" role="img" aria-label={title}>
+        {series.map((day) => (
+          <div className="chart-col" key={day.day} title={`${day.day}: ${day.total}`}>
+            <b className="chart-count">{day.total || ""}</b>
+            <div className="chart-stack" style={{ height: `${Math.max(8, (day.total / peak) * 78)}px` }}>
+              <span style={{ height: `${(day.processed / Math.max(day.total, 1)) * 100}%`, background: "#1f6b45" }} />
+              <span style={{ height: `${(day.retrying / Math.max(day.total, 1)) * 100}%`, background: "#b85c38" }} />
+              <span style={{ height: `${(day.dead / Math.max(day.total, 1)) * 100}%`, background: "#8f2d2d" }} />
+              <span style={{ height: `${(day.queued / Math.max(day.total, 1)) * 100}%`, background: "#8a8175" }} />
+            </div>
+            <small>{new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date(`${day.day}T12:00:00-03:00`))}</small>
+          </div>
+        ))}
+      </div>
+      <div className="legend">
+        <span><i style={{ background: "#1f6b45" }} />{labelFor("PROCESSED", locale)}</span>
+        <span><i style={{ background: "#b85c38" }} />{labelFor("RETRYING", locale)}</span>
+        <span><i style={{ background: "#8f2d2d" }} />{labelFor("DEAD", locale)}</span>
+        <span><i style={{ background: "#8a8175" }} />{labelFor("QUEUED", locale)}</span>
+      </div>
+    </section>
   );
 }

@@ -5,8 +5,6 @@ services:
       POSTGRES_DB: hub
       POSTGRES_USER: hub
       POSTGRES_PASSWORD: hub
-    ports:
-      - "5432:5432"
     volumes:
       - hub-pg:/var/lib/postgresql/data
     healthcheck:
@@ -23,8 +21,6 @@ services:
       SERVICES: sqs
       DEFAULT_REGION: us-east-1
       PERSISTENCE: "0"
-    ports:
-      - "4566:4566"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
       interval: 5s
@@ -37,9 +33,11 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/hub
       DATABASE_USER: hub
       DATABASE_PASSWORD: hub
+      SPRING_PROFILES_ACTIVE: demo
       JWT_SECRET: ${JWT_SECRET:-local-demo-only-jwt-secret-32bytes}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-demo-only-webhook-secret}
       DEMO_MODE: "true"
+      DEMO_SEED: "true"
       CORS_ORIGIN: http://localhost:3000
       FRONTEND_BASE_URL: http://localhost:3000
       PUBLIC_BASE_URL: http://localhost:8080

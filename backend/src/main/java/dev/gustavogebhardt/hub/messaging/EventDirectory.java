@@ -16,6 +16,11 @@ public interface EventDirectory {
 
     Kpis kpis();
 
+    List<DayBucket> series();
+
+    record DayBucket(String day, long processed, long retrying, long dead, long queued, long total) {
+    }
+
     record EventSummary(
             UUID id,
             String eventKey,

@@ -23,7 +23,7 @@ Aurora Hub sells a fictional digital course, **Integrações Confiáveis**. The 
 - Demo scenarios: success, temporary integration failure, permanent failure
 - Signed webhooks with idempotency by provider event id
 - Transactional outbox, SQS, exponential backoff, dead-letter queue, and manual retry
-- Dashboard login, KPIs from stored events, filters, event detail, leads, and orders
+- Dashboard login, KPIs and a daily chart from stored events, filters, event detail, leads, and orders
 
 Default payment and outbound integrations need no external account. Real adapters turn on only when the matching environment variables are set.
 
@@ -93,7 +93,9 @@ docker compose up --build
 - API: http://localhost:8080
 - Health: http://localhost:8080/actuator/health
 
-Flyway creates the schema and loads fictional demo leads, orders, and events.
+Compose keeps PostgreSQL and LocalStack on the internal network. Only the site and the API ports are published. The backend talks to `postgres` and `localstack` by service name.
+
+Flyway creates the schema and loads fictional demo leads, orders, and events. The `demo` profile is what allows the local placeholder secrets. Without that profile the API refuses to start if `JWT_SECRET` or `WEBHOOK_SECRET` is missing or still set to the demo placeholder.
 
 LocalStack is pinned to `localstack/localstack:4.14.0`, the last community image that starts without an account. Newer LocalStack images require `LOCALSTACK_AUTH_TOKEN`.
 
@@ -103,8 +105,9 @@ Copy `.env.example` when you want to override compose defaults. Do not commit a 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `JWT_SECRET` | local demo placeholder | Signs dashboard sessions |
-| `WEBHOOK_SECRET` | local demo placeholder | Sandbox webhook HMAC |
+| `SPRING_PROFILES_ACTIVE` | `demo` in Compose | Allows local placeholder secrets and demo seed |
+| `JWT_SECRET` | local demo placeholder | Signs dashboard sessions. Required and non-placeholder outside `demo` |
+| `WEBHOOK_SECRET` | local demo placeholder | Sandbox webhook HMAC. Required and non-placeholder outside `demo` |
 | `STRIPE_SECRET_KEY` | empty | Enables the Stripe-compatible adapter |
 | `STRIPE_PUBLISHABLE_KEY` | empty | Returned to the browser for Stripe.js |
 | `STRIPE_WEBHOOK_SECRET` | empty | Verifies `Stripe-Signature` |
@@ -131,9 +134,10 @@ Backend tests include unit checks, a Spring Modulith boundary test, and an integ
 - Next.js 16.5.3, React, TypeScript strict
 - PostgreSQL 16 and Flyway migrations
 - UI defaults to pt-BR, with an English toggle
+- Dashboard timestamps use America/Sao_Paulo
 
 ## Deploy a demo
 
-This repository is meant to be run as containers. A single VPS can run the same Compose file behind a reverse proxy with HTTPS. On AWS, run the backend and frontend images on ECS or a small VM, point `DATABASE_URL` at RDS PostgreSQL, clear `AWS_ENDPOINT` so the SDK uses real SQS, and set strong `JWT_SECRET` and `WEBHOOK_SECRET` values. Keep `DEMO_MODE=true` only while the sandbox checkout should remain available.
+This repository is meant to be run as containers. A single VPS can run the same Compose file behind a reverse proxy with HTTPS. On AWS, run the backend and frontend images on ECS or a small VM, point `DATABASE_URL` at RDS PostgreSQL, clear `AWS_ENDPOINT` so the SDK uses real SQS, and set strong `JWT_SECRET` and `WEBHOOK_SECRET` values. Do not activate the `demo` profile on a hosted environment. Keep `DEMO_MODE=true` only while the sandbox checkout should remain available.
 
 Do not publish the local demo passwords or placeholder secrets on a public host.

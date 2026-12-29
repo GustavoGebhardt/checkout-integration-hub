@@ -149,7 +149,7 @@ export default function CheckoutPage() {
             </label>
             <button className="primary" disabled={busy} type="submit">{busy ? t("loading") : t("pay")}</button>
             {error ? <p className="bad">{error}</p> : null}
-            {checkout?.orderStatus === "FAILED" ? <p className="bad">Pagamento recusado.</p> : null}
+            {checkout?.orderStatus === "FAILED" ? <p className="bad">{t("declined")}</p> : null}
           </form>
         )}
       </main>
