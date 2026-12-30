@@ -3,7 +3,9 @@ package dev.gustavogebhardt.hub.shared;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -38,7 +40,7 @@ public final class WebhookSignatures {
             return false;
         }
         String timestamp = null;
-        String signature = null;
+        List<String> signatures = new ArrayList<>();
         for (String part : header.split(",")) {
             String[] kv = part.trim().split("=", 2);
             if (kv.length != 2) {
@@ -46,11 +48,11 @@ public final class WebhookSignatures {
             }
             if ("t".equals(kv[0])) {
                 timestamp = kv[1];
-            } else if ("v1".equals(kv[0]) && signature == null) {
-                signature = kv[1];
+            } else if ("v1".equals(kv[0])) {
+                signatures.add(kv[1]);
             }
         }
-        if (timestamp == null || signature == null) {
+        if (timestamp == null) {
             return false;
         }
         long ts;
@@ -63,9 +65,10 @@ public final class WebhookSignatures {
             return false;
         }
         String expected = hmacSha256Hex(secret, timestamp + "." + payload);
-        return MessageDigest.isEqual(
+        // Stripe sends one v1 per active secret while a secret is being rotated.
+        return signatures.stream().anyMatch(signature -> MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8),
                 signature.getBytes(StandardCharsets.UTF_8)
-        );
+        ));
     }
 }

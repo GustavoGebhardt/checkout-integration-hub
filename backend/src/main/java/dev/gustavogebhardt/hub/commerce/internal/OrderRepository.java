@@ -1,15 +1,21 @@
 package dev.gustavogebhardt.hub.commerce.internal;
 
-import java.util.List;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<OrderEntity, UUID> {
 
     Optional<OrderEntity> findByPublicCode(String publicCode);
 
-    long countByStatus(String status);
+    /** Payment results for one order are applied one at a time. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM OrderEntity o WHERE o.id = :id")
+    Optional<OrderEntity> lockById(@Param("id") UUID id);
 
-    List<OrderEntity> findTop8ByOrderByCreatedAtDesc();
+    long countByStatus(String status);
 }

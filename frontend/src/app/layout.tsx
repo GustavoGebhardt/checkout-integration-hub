@@ -1,22 +1,20 @@
-import type { Metadata } from "next";
-import { Fraunces, Source_Sans_3 } from "next/font/google";
-import { LocaleProvider } from "@/lib/i18n";
+import type { Metadata, Viewport } from "next";
+import { Instrument_Sans } from "next/font/google";
 import "./globals.css";
 
-const display = Fraunces({ subsets: ["latin"], variable: "--font-display" });
-const sans = Source_Sans_3({ subsets: ["latin"], variable: "--font-sans" });
+const instrument = Instrument_Sans({ subsets: ["latin"], variable: "--font-instrument" });
 
 export const metadata: Metadata = {
-  title: "Aurora Hub · Integrações Confiáveis",
+  title: { default: "Integrações Confiáveis | Aurora Hub", template: "%s | Aurora Hub" },
   description: "Projeto pessoal de demonstração: checkout e hub de integrações idempotentes.",
 };
 
+export const viewport: Viewport = { themeColor: "#08090d", colorScheme: "dark" };
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR">
-      <body className={`${display.variable} ${sans.variable}`}>
-        <LocaleProvider>{children}</LocaleProvider>
-      </body>
+    <html lang="pt-BR" className={instrument.variable}>
+      <body>{children}</body>
     </html>
   );
 }

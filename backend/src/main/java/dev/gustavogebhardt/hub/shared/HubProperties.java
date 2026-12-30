@@ -16,7 +16,7 @@ public record HubProperties(
         Stripe stripe,
         Integrations integrations
 ) {
-    public record Processing(int maxAttempts, int baseDelaySeconds, int maxDelaySeconds, long pollIntervalMs) {
+    public record Processing(int maxAttempts, int baseDelaySeconds, int maxDelaySeconds, int leaseSeconds, long pollIntervalMs) {
     }
 
     public record Aws(String region, String endpoint, String accessKey, String secretKey, String queue, String dlq) {

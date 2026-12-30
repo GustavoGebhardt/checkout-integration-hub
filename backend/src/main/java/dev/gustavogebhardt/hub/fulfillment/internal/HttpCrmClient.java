@@ -25,12 +25,13 @@ public class HttpCrmClient implements CrmClient {
     }
 
     @Override
-    public void syncContact(String email, String name, String stage) {
+    public void syncContact(String eventKey, String email, String name, String stage) {
         try {
             String body = jsonMapper.writeValueAsString(new CrmPayload(email, name, stage));
             HttpRequest request = HttpRequest.newBuilder(URI.create(properties.integrations().crmWebhookUrl()))
                     .timeout(Duration.ofSeconds(8))
                     .header("Content-Type", "application/json")
+                    .header("Idempotency-Key", eventKey)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());

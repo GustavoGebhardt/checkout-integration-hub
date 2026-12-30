@@ -30,7 +30,7 @@ public class OutboxService implements Outbox {
     @Override
     @Transactional
     public void enqueue(String eventKey, String eventType, String payloadJson, String correlationId) {
-        if (events.findByEventKey(eventKey).isPresent()) {
+        if (events.existsByEventKey(eventKey)) {
             return;
         }
         var now = clock.instant();
@@ -44,5 +44,20 @@ public class OutboxService implements Outbox {
                 now
         ));
         outboxRepository.save(new OutboxMessage(Ids.uuid(), eventKey, eventType, payloadJson, now));
+    }
+
+    /** Publishes a stored event again. The caller must hold the lock on the event row. */
+    @Transactional
+    public void requeue(IntegrationEventEntity event) {
+        outboxRepository.findByEventKey(event.getEventKey()).ifPresentOrElse(
+                OutboxMessage::requeue,
+                () -> outboxRepository.save(new OutboxMessage(
+                        Ids.uuid(),
+                        event.getEventKey(),
+                        event.getEventType(),
+                        event.getPayload(),
+                        clock.instant()
+                ))
+        );
     }
 }

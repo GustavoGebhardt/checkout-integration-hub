@@ -4,6 +4,8 @@ import dev.gustavogebhardt.hub.messaging.EventQueue;
 import dev.gustavogebhardt.hub.shared.HubProperties;
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -15,17 +17,20 @@ import software.amazon.awssdk.services.sqs.model.Message;
 import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class SqsEventQueue implements EventQueue {
 
     private final HubProperties properties;
+    private final JsonMapper jsonMapper;
     private SqsClient client;
     private String queueUrl;
     private String dlqUrl;
 
-    public SqsEventQueue(HubProperties properties) {
+    public SqsEventQueue(HubProperties properties, JsonMapper jsonMapper) {
         this.properties = properties;
+        this.jsonMapper = jsonMapper;
     }
 
     @PostConstruct
@@ -44,16 +49,16 @@ public class SqsEventQueue implements EventQueue {
     }
 
     @Override
-    public void publish(String body) {
-        client.sendMessage(SendMessageRequest.builder().queueUrl(queueUrl).messageBody(body).build());
+    public void publish(String eventKey) {
+        send(queueUrl, eventKey);
     }
 
     @Override
-    public void publishToDlq(String body) {
-        client.sendMessage(SendMessageRequest.builder().queueUrl(dlqUrl).messageBody(body).build());
+    public void publishToDlq(String eventKey) {
+        send(dlqUrl, eventKey);
     }
 
-    public java.util.List<Message> receive() {
+    public List<Message> receive() {
         return client.receiveMessage(ReceiveMessageRequest.builder()
                 .queueUrl(queueUrl)
                 .maxNumberOfMessages(5)
@@ -68,6 +73,12 @@ public class SqsEventQueue implements EventQueue {
 
     public void changeVisibility(String receiptHandle, int seconds) {
         client.changeMessageVisibility(b -> b.queueUrl(queueUrl).receiptHandle(receiptHandle).visibilityTimeout(seconds));
+    }
+
+    /** The message only points at the event. PostgreSQL stays the source of truth. */
+    private void send(String url, String eventKey) {
+        String body = jsonMapper.writeValueAsString(Map.of("eventKey", eventKey));
+        client.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody(body).build());
     }
 
     private String ensureQueue(String name) {

@@ -2,7 +2,8 @@ package dev.gustavogebhardt.hub.ops.internal;
 
 import dev.gustavogebhardt.hub.commerce.CommerceApi;
 import dev.gustavogebhardt.hub.messaging.EventDirectory;
-import java.util.List;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -18,12 +19,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/dashboard")
 public class DashboardController {
 
+    private static final int MAX_TIMELINE_HOURS = 24 * 14;
+
     private final EventDirectory events;
     private final CommerceApi commerceApi;
+    private final Clock clock;
 
-    public DashboardController(EventDirectory events, CommerceApi commerceApi) {
+    public DashboardController(EventDirectory events, CommerceApi commerceApi, Clock clock) {
         this.events = events;
         this.commerceApi = commerceApi;
+        this.clock = clock;
     }
 
     @GetMapping("/kpis")
@@ -36,13 +41,13 @@ public class DashboardController {
                 eventKpis.processed(),
                 eventKpis.retrying(),
                 eventKpis.dead(),
-                eventKpis.queued()
+                eventKpis.queued() + eventKpis.processing()
         );
     }
 
-    @GetMapping("/series")
-    public List<EventDirectory.DayBucket> series() {
-        return events.series();
+    @GetMapping("/timeline")
+    public EventDirectory.Timeline timeline(@RequestParam(defaultValue = "24") int hours) {
+        return events.timeline(clock.instant().minus(Duration.ofHours(Math.clamp(hours, 1, MAX_TIMELINE_HOURS))));
     }
 
     @GetMapping("/events")
@@ -52,8 +57,7 @@ public class DashboardController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        int safeSize = Math.min(Math.max(size, 1), 50);
-        return events.search(status, type, PageRequest.of(Math.max(page, 0), safeSize, Sort.by(Sort.Direction.DESC, "createdAt")));
+        return events.search(status, type, newestFirst(page, size));
     }
 
     @GetMapping("/events/{id}")
@@ -71,7 +75,7 @@ public class DashboardController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return commerceApi.leads(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50), Sort.by(Sort.Direction.DESC, "createdAt")));
+        return commerceApi.leads(newestFirst(page, size));
     }
 
     @GetMapping("/orders")
@@ -79,7 +83,11 @@ public class DashboardController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return commerceApi.orders(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50), Sort.by(Sort.Direction.DESC, "createdAt")));
+        return commerceApi.orders(newestFirst(page, size));
+    }
+
+    private static PageRequest newestFirst(int page, int size) {
+        return PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 50), Sort.by(Sort.Direction.DESC, "createdAt"));
     }
 
     public record DashboardKpis(

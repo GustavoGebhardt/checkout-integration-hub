@@ -28,8 +28,7 @@ public class OutboxPublisher {
     public void publishPending() {
         for (OutboxMessage message : outboxRepository.lockPending()) {
             try {
-                String body = "{\"eventKey\":\"" + message.getEventKey() + "\"}";
-                eventQueue.publish(body);
+                eventQueue.publish(message.getEventKey());
                 message.markPublished(clock.instant());
             } catch (RuntimeException ex) {
                 message.markAttempt();

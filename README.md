@@ -6,15 +6,19 @@ Aurora Hub sells a fictional digital course, **Integrações Confiáveis**. The 
 
 ## Screenshots
 
-![Sales page](docs/screenshots/sales-page.png)
+Every event is a line of light. Its height is the time it took to arrive, amber means it was repeated, and a broken line is a delivery that stopped.
 
-![Checkout](docs/screenshots/checkout.png)
+![Events panel, last 24 hours](docs/screenshots/dashboard.png)
 
-![Events dashboard](docs/screenshots/dashboard.png)
+![Events panel, last 7 days](docs/screenshots/dashboard-week.png)
 
-![Event detail](docs/screenshots/event-detail.png)
+| Sales page | Checkout |
+| --- | --- |
+| ![Sales page](docs/screenshots/sales-page.png) | ![Checkout](docs/screenshots/checkout.png) |
 
-![Sales page on a phone](docs/screenshots/sales-page-mobile.png)
+| Panel on a phone | Sales page on a phone |
+| --- | --- |
+| <img src="docs/screenshots/dashboard-mobile.png" alt="Events panel on a phone" width="320"> | <img src="docs/screenshots/sales-page-mobile.png" alt="Sales page on a phone" width="320"> |
 
 ## What you can try
 
@@ -23,7 +27,7 @@ Aurora Hub sells a fictional digital course, **Integrações Confiáveis**. The 
 - Demo scenarios: success, temporary integration failure, permanent failure
 - Signed webhooks with idempotency by provider event id
 - Transactional outbox, SQS, exponential backoff, dead-letter queue, and manual retry
-- Dashboard login, KPIs and a daily chart from stored events, filters, event detail, leads, and orders
+- Events panel with every event of the last 24 hours or 7 days, the step where each one stopped, its attempts and payload, manual replay, orders, and contacts
 
 Default payment and outbound integrations need no external account. Real adapters turn on only when the matching environment variables are set.
 
@@ -95,7 +99,7 @@ docker compose up --build
 
 Compose keeps PostgreSQL and LocalStack on the internal network. Only the site and the API ports are published. The backend talks to `postgres` and `localstack` by service name.
 
-Flyway creates the schema and loads fictional demo leads, orders, and events. The `demo` profile is what allows the local placeholder secrets. Without that profile the API refuses to start if `JWT_SECRET` or `WEBHOOK_SECRET` is missing or still set to the demo placeholder.
+Flyway creates the schema and loads fictional demo leads, orders, and events. With `DEMO_SEED=true`, the API also keeps the last seven days filled with fictional traffic, including one purchase a day that stops at the CRM and can be replayed. The visual rules are in [frontend/DESIGN.md](frontend/DESIGN.md). The `demo` profile is what allows the local placeholder secrets. Without that profile the API refuses to start if `JWT_SECRET` or `WEBHOOK_SECRET` is missing or still set to the demo placeholder.
 
 LocalStack is pinned to `localstack/localstack:4.14.0`, the last community image that starts without an account. Newer LocalStack images require `LOCALSTACK_AUTH_TOKEN`.
 
@@ -110,7 +114,8 @@ Copy `.env.example` when you want to override compose defaults. Do not commit a 
 | `WEBHOOK_SECRET` | local demo placeholder | Sandbox webhook HMAC. Required and non-placeholder outside `demo` |
 | `STRIPE_SECRET_KEY` | empty | Enables the Stripe-compatible adapter |
 | `STRIPE_PUBLISHABLE_KEY` | empty | Returned to the browser for Stripe.js |
-| `STRIPE_WEBHOOK_SECRET` | empty | Verifies `Stripe-Signature` |
+| `STRIPE_WEBHOOK_SECRET` | empty | Verifies `Stripe-Signature`. Required when `STRIPE_SECRET_KEY` is set: without it the API refuses to start |
+| `DEMO_SEED` | `true` in Compose | Loads demo data and keeps the fictional traffic going |
 | `CRM_MODE` | `simulated` | `http` posts contacts to `CRM_WEBHOOK_URL` |
 | `EMAIL_MODE` | `simulated` | `smtp` uses the SMTP settings |
 | `AWS_ENDPOINT` | LocalStack | Leave empty to use real AWS SQS |

@@ -6,5 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CrmContactRepository extends JpaRepository<CrmContactEntity, UUID> {
 
-    Optional<CrmContactEntity> findByEmailIgnoreCase(String email);
+    Optional<CrmContactEntity> findByEmail(String email);
 }

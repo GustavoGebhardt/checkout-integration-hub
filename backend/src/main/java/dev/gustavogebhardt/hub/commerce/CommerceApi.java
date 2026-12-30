@@ -1,20 +1,14 @@
 package dev.gustavogebhardt.hub.commerce;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 public interface CommerceApi {
 
-    void applyPaymentEvent(String provider, String providerRef, String status, String eventId);
-
-    OrderSnapshot requireOrder(UUID orderId);
-
-    OrderSnapshot requireOrderByCode(String publicCode);
-
-    LeadSnapshot requireLead(UUID leadId);
+    /** Applies {@code payment.paid} or {@code payment.failed}. Safe to call again for the same payment. */
+    void applyPaymentEvent(String provider, String providerRef, String eventType);
 
     Page<LeadSnapshot> leads(Pageable pageable);
 
@@ -41,9 +35,4 @@ public interface CommerceApi {
             Instant paidAt
     ) {
     }
-
-    record NamedCount(String name, long count) {
-    }
-
-    List<OrderSnapshot> recentOrders();
 }

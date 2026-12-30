@@ -11,6 +11,8 @@ import java.util.UUID;
 @Table(name = "notifications")
 public class NotificationEntity {
 
+    static final String EMAIL = "email";
+
     @Id
     private UUID id;
     @Column(name = "event_key")
@@ -30,7 +32,7 @@ public class NotificationEntity {
     public NotificationEntity(UUID id, String eventKey, String recipient, String subject, String body, Instant createdAt) {
         this.id = id;
         this.eventKey = eventKey;
-        this.channel = "email";
+        this.channel = EMAIL;
         this.recipient = recipient;
         this.subject = subject;
         this.body = body;

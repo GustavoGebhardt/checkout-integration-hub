@@ -2,7 +2,7 @@ package dev.gustavogebhardt.hub.messaging;
 
 public interface EventQueue {
 
-    void publish(String body);
+    void publish(String eventKey);
 
-    void publishToDlq(String body);
+    void publishToDlq(String eventKey);
 }

@@ -16,6 +16,15 @@ public class SecretGuard {
         boolean demo = Arrays.asList(environment.getActiveProfiles()).contains("demo");
         requireSecret("JWT_SECRET", properties.jwtSecret(), demo, 32);
         requireSecret("WEBHOOK_SECRET", properties.webhookSecret(), demo, 16);
+        requireStripeWebhookSecret(properties.stripe());
+    }
+
+    /** A Stripe charge is only confirmed by its webhook, so half a configuration never gets an order paid. */
+    static void requireStripeWebhookSecret(HubProperties.Stripe stripe) {
+        boolean hasKey = stripe.secretKey() != null && !stripe.secretKey().isBlank();
+        if (hasKey && !stripe.enabled()) {
+            throw new IllegalStateException("STRIPE_WEBHOOK_SECRET must be set when STRIPE_SECRET_KEY is set.");
+        }
     }
 
     static void requireSecret(String name, String value, boolean demoProfile, int minLength) {

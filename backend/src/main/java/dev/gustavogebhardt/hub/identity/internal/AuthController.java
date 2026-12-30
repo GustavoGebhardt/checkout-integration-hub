@@ -2,6 +2,7 @@ package dev.gustavogebhardt.hub.identity.internal;
 
 import dev.gustavogebhardt.hub.identity.AuthUser;
 import dev.gustavogebhardt.hub.shared.ApiException;
+import dev.gustavogebhardt.hub.shared.HubProperties;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -21,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final boolean secureCookie;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, HubProperties properties) {
         this.authService = authService;
+        this.secureCookie = properties.frontendBaseUrl().startsWith("https://");
     }
 
     @PostMapping("/login")
@@ -46,10 +49,10 @@ public class AuthController {
         return user;
     }
 
-    private static ResponseCookie sessionCookie(String token, Duration maxAge) {
+    private ResponseCookie sessionCookie(String token, Duration maxAge) {
         return ResponseCookie.from(JwtAuthFilter.COOKIE, token)
                 .httpOnly(true)
-                .secure(false)
+                .secure(secureCookie)
                 .sameSite("Lax")
                 .path("/")
                 .maxAge(maxAge)

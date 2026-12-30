@@ -4,6 +4,7 @@ import dev.gustavogebhardt.hub.fulfillment.CrmClient;
 import dev.gustavogebhardt.hub.fulfillment.EmailClient;
 import dev.gustavogebhardt.hub.fulfillment.InvoiceIssuer;
 import dev.gustavogebhardt.hub.messaging.IntegrationHandler;
+import dev.gustavogebhardt.hub.messaging.StepFailedException;
 import dev.gustavogebhardt.hub.shared.Ids;
 import java.time.Clock;
 import java.util.UUID;
@@ -13,6 +14,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class FulfillmentHandler implements IntegrationHandler {
+
+    private static final int SIMULATED_EMAIL_FAILURES = 2;
+    /** All the automatic attempts, so the event stops and only a replay delivers it. */
+    private static final int SIMULATED_CRM_FAILURES = 5;
 
     private final CrmClient crmClient;
     private final EmailClient emailClient;
@@ -37,58 +42,57 @@ public class FulfillmentHandler implements IntegrationHandler {
         this.clock = clock;
     }
 
+    /** Steps run in order, and a retry skips or safely repeats the ones that already finished. */
     @Override
-    public void handle(String eventType, String eventKey, String payloadJson) {
+    public void handle(String eventType, String eventKey, String payloadJson, int attempt) {
         JsonNode payload = jsonMapper.readTree(payloadJson);
         String scenario = payload.path("demoScenario").asString("SUCCESS");
-        maybeFail(scenario, eventKey);
-        if ("lead.captured".equals(eventType)) {
-            String name = payload.path("name").asString();
-            String email = payload.path("email").asString();
-            crmClient.syncContact(email, name, "lead");
-            String subject = "Recebemos seu interesse";
-            String body = "Olá, " + name + ". Guardamos seu contato sobre o curso Integrações Confiáveis.";
-            emailClient.send(email, subject, body);
-            notifications.save(new NotificationEntity(Ids.uuid(), eventKey, email, subject, body, clock.instant()));
-            return;
+        String name = payload.path("name").asString();
+        String email = payload.path("email").asString();
+        switch (eventType) {
+            case "lead.captured" -> {
+                step("CRM", () -> syncCrm(scenario, attempt, eventKey, email, name, "lead"));
+                step("EMAIL", () -> sendEmailOnce(scenario, attempt, eventKey, email, "Recebemos seu interesse",
+                        "Olá, " + name + ". Guardamos seu contato sobre o curso Integrações Confiáveis."));
+            }
+            case "payment.paid" -> {
+                String orderCode = payload.path("publicCode").asString();
+                UUID orderId = UUID.fromString(payload.path("orderId").asString());
+                int amount = payload.path("amountCents").asInt();
+                String currency = payload.path("currency").asString();
+                step("CRM", () -> syncCrm(scenario, attempt, eventKey, email, name, CrmContactEntity.CUSTOMER));
+                step("INVOICE", () -> invoiceIssuer.issue(orderId, orderCode, name, email, amount, currency));
+                step("EMAIL", () -> sendEmailOnce(scenario, attempt, eventKey, email, "Pagamento confirmado · pedido " + orderCode,
+                        "Olá, " + name + ". O pagamento do pedido " + orderCode + " foi confirmado. O recibo de demonstração já foi emitido."));
+            }
+            default -> throw new IllegalStateException("Tipo de evento não suportado: " + eventType);
         }
-        if ("payment.paid".equals(eventType)) {
-            String name = payload.path("name").asString();
-            String email = payload.path("email").asString();
-            String orderCode = payload.path("publicCode").asString();
-            UUID orderId = UUID.fromString(payload.path("orderId").asString());
-            int amount = payload.path("amountCents").asInt();
-            String currency = payload.path("currency").asString();
-            crmClient.syncContact(email, name, "customer");
-            invoiceIssuer.issue(orderId, orderCode, name, email, amount, currency);
-            String subject = "Pagamento confirmado · pedido " + orderCode;
-            String body = "Olá, " + name + ". O pagamento do pedido " + orderCode + " foi confirmado. O recibo de demonstração já foi emitido.";
-            emailClient.send(email, subject, body);
-            notifications.save(new NotificationEntity(Ids.uuid(), eventKey, email, subject, body, clock.instant()));
-            return;
-        }
-        throw new IllegalStateException("Tipo de evento não suportado: " + eventType);
     }
 
-    private void maybeFail(String scenario, String eventKey) {
-        if ("PERMANENT_FAILURE".equals(scenario)) {
+    private static void step(String name, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException ex) {
+            throw new StepFailedException(name, ex);
+        }
+    }
+
+    private void syncCrm(String scenario, int attempt, String eventKey, String email, String name, String stage) {
+        if ("PERMANENT_FAILURE".equals(scenario) && attempt <= SIMULATED_CRM_FAILURES) {
             throw new IllegalStateException("Falha permanente simulada no CRM para " + eventKey);
         }
-        if ("TRANSIENT_FAILURE".equals(scenario)) {
-            // Fail the first two deliveries. The consumer attempt count is not visible here,
-            // so the failure is keyed by a process-local counter stored on the thread of retries.
-            int failures = TransientFailures.increment(eventKey);
-            if (failures <= 2) {
-                throw new IllegalStateException("Falha temporária simulada no envio de e-mail (" + failures + "/2)");
-            }
-        }
+        crmClient.syncContact(eventKey, email, name, stage);
     }
 
-    static final class TransientFailures {
-        private static final java.util.concurrent.ConcurrentHashMap<String, Integer> COUNTS = new java.util.concurrent.ConcurrentHashMap<>();
-
-        static int increment(String key) {
-            return COUNTS.merge(key, 1, Integer::sum);
+    private void sendEmailOnce(String scenario, int attempt, String eventKey, String recipient, String subject, String body) {
+        if (notifications.existsByEventKeyAndChannel(eventKey, NotificationEntity.EMAIL)) {
+            return;
         }
+        if ("TRANSIENT_FAILURE".equals(scenario) && attempt <= SIMULATED_EMAIL_FAILURES) {
+            throw new IllegalStateException(
+                    "Falha temporária simulada no envio de e-mail (" + attempt + "/" + SIMULATED_EMAIL_FAILURES + ")");
+        }
+        emailClient.send(recipient, subject, body);
+        notifications.save(new NotificationEntity(Ids.uuid(), eventKey, recipient, subject, body, clock.instant()));
     }
 }

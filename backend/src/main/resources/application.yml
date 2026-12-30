@@ -15,6 +15,11 @@ spring:
           time_zone: UTC
   flyway:
     enabled: true
+  task:
+    scheduling:
+      pool:
+        # Outbox publisher, consumer and recovery: a slow integration must not stop the others.
+        size: 3
   jackson:
     default-property-inclusion: non_null
 
@@ -45,6 +50,8 @@ hub:
     max-attempts: 5
     base-delay-seconds: 2
     max-delay-seconds: 30
+    # An event idle for this long is requeued. Keep it above the slowest handler run.
+    lease-seconds: 120
     poll-interval-ms: 1000
   aws:
     region: ${AWS_REGION:us-east-1}

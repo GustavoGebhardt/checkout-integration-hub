@@ -21,8 +21,8 @@ public class SimulatedCrmClient implements CrmClient {
 
     @Override
     @Transactional
-    public void syncContact(String email, String name, String stage) {
-        contacts.findByEmailIgnoreCase(email).ifPresentOrElse(
+    public void syncContact(String eventKey, String email, String name, String stage) {
+        contacts.findByEmail(email.toLowerCase()).ifPresentOrElse(
                 existing -> existing.update(name, stage, clock.instant()),
                 () -> contacts.save(new CrmContactEntity(
                         Ids.uuid(),

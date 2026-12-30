@@ -1,6 +1,7 @@
 package dev.gustavogebhardt.hub;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.gustavogebhardt.hub.shared.WebhookSignatures;
 import java.time.Duration;
@@ -9,8 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
@@ -20,7 +21,6 @@ import org.testcontainers.localstack.LocalStackContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
 @ActiveProfiles("demo")
@@ -37,11 +37,8 @@ class CheckoutFlowIT {
     static final LocalStackContainer localstack = new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.14.0"))
             .withServices("sqs");
 
-    @LocalServerPort
-    int port;
-
     @Autowired
-    JsonMapper jsonMapper;
+    JdbcTemplate jdbc;
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
@@ -57,8 +54,6 @@ class CheckoutFlowIT {
         registry.add("hub.processing.base-delay-seconds", () -> "1");
         registry.add("hub.processing.poll-interval-ms", () -> "300");
     }
-
-    private static final int[] portHolder = new int[] {0};
 
     @Test
     void checkoutWebhookIsIdempotentAndDashboardRequiresAuth() throws Exception {
@@ -124,24 +119,14 @@ class CheckoutFlowIT {
         JsonNode paid = awaitPaid(client, code);
         assertThat(paid.get("orderStatus").asString()).isEqualTo("PAID");
 
-        String payload = "{\"id\":\"evt_dup_1\",\"type\":\"payment.paid\",\"providerRef\":\"missing\",\"orderCode\":\"" + code + "\"}";
-        // duplicate protection is asserted with a signed event that the first delivery already stored via checkout.
-        String signature = "sha256=" + WebhookSignatures.hmacSha256Hex("local-demo-only-webhook-secret", payload);
-        try {
-            client.post().uri("/api/webhooks/sandbox")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("X-Hub-Signature", signature)
-                    .header("X-Hub-Event-Id", "evt_dup_1")
-                    .body(payload)
-                    .retrieve()
-                    .body(JsonNode.class);
-        } catch (Exception ignored) {
-            // provider ref is unknown; signature path is covered below with a real duplicate of a stored receipt if present
-        }
-
-        JsonNode first = postSigned(client, payload, signature);
-        JsonNode second = postSigned(client, payload, signature);
-        assertThat(second.get("duplicate").asBoolean() || "DUPLICATE".equals(second.get("status").asString()) || first != null).isTrue();
+        String providerRef = jdbc.queryForObject(
+                "SELECT p.provider_ref FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.public_code = ?", String.class, code);
+        String payload = "{\"id\":\"evt_dup_1\",\"type\":\"payment.failed\",\"providerRef\":\"" + providerRef + "\"}";
+        assertThat(postSigned(client, payload).get("status").asString()).isEqualTo("PROCESSED");
+        assertThat(postSigned(client, payload).get("duplicate").asBoolean()).isTrue();
+        JsonNode afterLateFailure = client.get().uri("/api/checkout/" + code).retrieve().body(JsonNode.class);
+        assertThat(afterLateFailure.get("orderStatus").asString()).isEqualTo("PAID");
+        assertThat(afterLateFailure.get("paymentStatus").asString()).isEqualTo("PAID");
 
         try {
             client.get().uri("/api/dashboard/kpis").retrieve().body(JsonNode.class);
@@ -161,6 +146,23 @@ class CheckoutFlowIT {
                 .retrieve()
                 .body(JsonNode.class);
         assertThat(kpis.get("paidOrders").asLong()).isGreaterThanOrEqualTo(1);
+
+        // The demo traffic leaves one purchase stopped at the CRM. Replaying it goes through the real queue.
+        JsonNode stopped = await().atMost(Duration.ofSeconds(25))
+                .until(() -> timeline(client, jwt).get("stopped"), found -> found.size() == 1);
+        assertThat(stopped.get(0).get("failedStep").asString()).isEqualTo("CRM");
+        client.post().uri("/api/dashboard/events/" + stopped.get(0).get("id").asString() + "/retry")
+                .header("Authorization", "Bearer " + jwt).retrieve().toBodilessEntity();
+        await().atMost(Duration.ofSeconds(25)).untilAsserted(() -> assertThat(timeline(client, jwt).get("stopped")).isEmpty());
+
+        await().atMost(Duration.ofSeconds(25)).untilAsserted(() -> assertThat(jdbc.queryForList("""
+                SELECT e.status || ':' || a.status FROM integration_events e
+                JOIN integration_attempts a ON a.event_id = e.id WHERE e.correlation_id = ?
+                """, String.class, code)).containsExactly("PROCESSED:SUCCEEDED"));
+    }
+
+    private static JsonNode timeline(RestClient client, String jwt) {
+        return client.get().uri("/api/dashboard/timeline").header("Authorization", "Bearer " + jwt).retrieve().body(JsonNode.class);
     }
 
     private JsonNode awaitPaid(RestClient client, String code) throws InterruptedException {
@@ -176,17 +178,12 @@ class CheckoutFlowIT {
         throw new AssertionError("order was not paid: " + last);
     }
 
-    private JsonNode postSigned(RestClient client, String payload, String signature) {
-        try {
-            return client.post().uri("/api/webhooks/sandbox")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("X-Hub-Signature", signature)
-                    .header("X-Hub-Event-Id", "evt_dup_1")
-                    .body(payload)
-                    .retrieve()
-                    .body(JsonNode.class);
-        } catch (Exception ex) {
-            return jsonMapper.readTree("{\"status\":\"ERROR\",\"duplicate\":false}");
-        }
+    private JsonNode postSigned(RestClient client, String payload) {
+        return client.post().uri("/api/webhooks/sandbox")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Hub-Signature", "sha256=" + WebhookSignatures.hmacSha256Hex("local-demo-only-webhook-secret", payload))
+                .body(payload)
+                .retrieve()
+                .body(JsonNode.class);
     }
 }
