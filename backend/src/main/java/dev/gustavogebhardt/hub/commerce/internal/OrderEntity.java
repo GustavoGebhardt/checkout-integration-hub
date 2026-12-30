@@ -75,6 +75,10 @@ public class OrderEntity {
         this.status = "FAILED";
     }
 
+    public boolean isPaid() {
+        return "PAID".equals(status);
+    }
+
     public UUID getId() {
         return id;
     }

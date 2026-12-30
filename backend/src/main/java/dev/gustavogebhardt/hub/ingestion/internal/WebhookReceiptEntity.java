@@ -31,25 +31,6 @@ public class WebhookReceiptEntity {
     protected WebhookReceiptEntity() {
     }
 
-    public WebhookReceiptEntity(UUID id, String provider, String eventId, String eventType, String payload, Instant receivedAt) {
-        this.id = id;
-        this.provider = provider;
-        this.eventId = eventId;
-        this.eventType = eventType;
-        this.payload = payload;
-        this.status = "RECEIVED";
-        this.receivedAt = receivedAt;
-    }
-
-    public void markProcessed(Instant at) {
-        this.status = "PROCESSED";
-        this.processedAt = at;
-    }
-
-    public void markDuplicate() {
-        this.status = "DUPLICATE";
-    }
-
     public String getStatus() {
         return status;
     }

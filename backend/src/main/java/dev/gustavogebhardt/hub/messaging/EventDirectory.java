@@ -16,9 +16,26 @@ public interface EventDirectory {
 
     Kpis kpis();
 
-    List<DayBucket> series();
+    /** Every event since the given moment, oldest first, plus the ones that are stopped no matter how old they are. */
+    Timeline timeline(Instant from);
 
-    record DayBucket(String day, long processed, long retrying, long dead, long queued, long total) {
+    record Timeline(Instant from, Instant to, List<Trace> events, List<Trace> stopped) {
+    }
+
+    /** One event as the operator recognizes it: who it is about, how long it took and where it stopped. */
+    record Trace(
+            UUID id,
+            String eventType,
+            String status,
+            String name,
+            String reference,
+            String method,
+            Integer amountCents,
+            String failedStep,
+            int attemptCount,
+            Instant createdAt,
+            Instant completedAt
+    ) {
     }
 
     record EventSummary(
@@ -31,6 +48,7 @@ public interface EventDirectory {
             int attemptCount,
             int maxAttempts,
             String lastError,
+            String failedStep,
             Instant createdAt,
             Instant updatedAt
     ) {

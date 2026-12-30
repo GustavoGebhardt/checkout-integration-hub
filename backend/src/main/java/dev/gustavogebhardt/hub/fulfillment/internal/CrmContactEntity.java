@@ -11,6 +11,8 @@ import java.util.UUID;
 @Table(name = "crm_contacts")
 public class CrmContactEntity {
 
+    static final String CUSTOMER = "customer";
+
     @Id
     private UUID id;
     private String email;
@@ -33,10 +35,17 @@ public class CrmContactEntity {
         this.updatedAt = updatedAt;
     }
 
+    /** A lead event can arrive after the purchase, so a customer never goes back to lead. */
     public void update(String name, String stage, Instant updatedAt) {
         this.name = name;
-        this.stage = stage;
+        if (!CUSTOMER.equals(this.stage)) {
+            this.stage = stage;
+        }
         this.updatedAt = updatedAt;
+    }
+
+    public String getStage() {
+        return stage;
     }
 
     public String getEmail() {

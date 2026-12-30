@@ -9,12 +9,13 @@ import dev.gustavogebhardt.hub.shared.ApiException;
 import dev.gustavogebhardt.hub.shared.HubProperties;
 import dev.gustavogebhardt.hub.shared.Ids;
 import java.time.Clock;
-import java.util.List;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
@@ -30,6 +31,7 @@ public class CommerceService implements CommerceApi {
     private final Clock clock;
     private final JsonMapper jsonMapper;
     private final SandboxWebhookClient webhookClient;
+    private final TransactionTemplate transactions;
 
     public CommerceService(
             LeadRepository leads,
@@ -41,7 +43,8 @@ public class CommerceService implements CommerceApi {
             HubProperties properties,
             Clock clock,
             JsonMapper jsonMapper,
-            SandboxWebhookClient webhookClient
+            SandboxWebhookClient webhookClient,
+            TransactionTemplate transactions
     ) {
         this.leads = leads;
         this.orders = orders;
@@ -53,6 +56,7 @@ public class CommerceService implements CommerceApi {
         this.clock = clock;
         this.jsonMapper = jsonMapper;
         this.webhookClient = webhookClient;
+        this.transactions = transactions;
     }
 
     @Transactional
@@ -67,11 +71,14 @@ public class CommerceService implements CommerceApi {
         return toLead(lead);
     }
 
-    @Transactional
+    /**
+     * Not transactional on purpose: the provider call can take seconds and must not hold a database
+     * connection. The order is stored first, so a charge always has an order to be matched against.
+     */
     public CheckoutView checkout(CheckoutCommand command) {
+        requireValidMethod(command);
         OfferView offer = catalogApi.activeOffer();
-        String scenario = normalizeScenario(command.demoScenario());
-        OrderEntity order = new OrderEntity(
+        OrderEntity order = orders.save(new OrderEntity(
                 Ids.uuid(),
                 Ids.publicCode(),
                 offer.id(),
@@ -81,46 +88,68 @@ public class CommerceService implements CommerceApi {
                 offer.priceCents(),
                 offer.currency(),
                 command.method(),
-                scenario,
+                normalizeScenario(command.demoScenario()),
                 clock.instant()
-        );
-        orders.save(order);
+        ));
 
         PaymentGateway.ChargeResult charge;
-        if ("PIX".equals(command.method())) {
-            charge = paymentGateway.createPix(order.getPublicCode(), order.getAmountCents(), order.getCurrency());
-        } else if ("CARD".equals(command.method())) {
+        try {
+            charge = charge(order, command);
+        } catch (RuntimeException ex) {
+            transactions.executeWithoutResult(status -> lockOrder(order.getId()).markFailed());
+            throw ex;
+        }
+        CheckoutView view = transactions.execute(status -> recordCharge(order.getId(), charge));
+
+        if (usesSandbox()) {
+            switch (charge.status()) {
+                case "PAID" -> webhookClient.dispatch(charge.providerRef(), "payment.paid", order.getPublicCode());
+                case "FAILED" -> webhookClient.dispatch(charge.providerRef(), "payment.failed", order.getPublicCode());
+                default -> {
+                    // A Pix charge stays pending until the customer pays.
+                }
+            }
+        }
+        return view;
+    }
+
+    private static void requireValidMethod(CheckoutCommand command) {
+        if ("CARD".equals(command.method())) {
             if (command.paymentToken() == null || command.paymentToken().isBlank()) {
                 throw ApiException.badRequest("TOKEN_REQUIRED", "Envie o token do cartão. O número completo não é aceito no checkout.");
             }
-            charge = paymentGateway.chargeCard(order.getPublicCode(), order.getAmountCents(), order.getCurrency(), command.paymentToken());
-        } else {
+        } else if (!"PIX".equals(command.method())) {
             throw ApiException.badRequest("INVALID_METHOD", "Escolha cartão ou Pix.");
         }
+    }
 
-        PaymentEntity payment = new PaymentEntity(
+    private PaymentGateway.ChargeResult charge(OrderEntity order, CheckoutCommand command) {
+        if ("PIX".equals(command.method())) {
+            return paymentGateway.createPix(order.getPublicCode(), order.getAmountCents(), order.getCurrency());
+        }
+        return paymentGateway.chargeCard(order.getPublicCode(), order.getAmountCents(), order.getCurrency(), command.paymentToken());
+    }
+
+    private CheckoutView recordCharge(UUID orderId, PaymentGateway.ChargeResult charge) {
+        OrderEntity order = lockOrder(orderId);
+        Instant now = clock.instant();
+        PaymentEntity payment = payments.save(new PaymentEntity(
                 Ids.uuid(),
                 order.getId(),
                 paymentGateway.providerName(),
                 charge.providerRef(),
-                command.method(),
+                order.getPaymentMethod(),
                 charge.status(),
                 order.getAmountCents(),
                 charge.pixCopyPaste(),
-                "PIX".equals(command.method()) ? clock.instant().plusSeconds(1800) : null,
+                "PIX".equals(order.getPaymentMethod()) ? now.plusSeconds(1800) : null,
                 charge.cardBrand(),
                 charge.cardLast4(),
-                clock.instant()
-        );
-        payments.save(payment);
-
-        if ("sandbox".equals(paymentGateway.providerName()) && "PAID".equals(charge.status())) {
-            dispatchAfterCommit(payment.getProviderRef(), "payment.paid", order.getPublicCode());
-        } else if ("FAILED".equals(charge.status())) {
+                now
+        ));
+        if ("FAILED".equals(charge.status())) {
             order.markFailed();
-            dispatchAfterCommit(payment.getProviderRef(), "payment.failed", order.getPublicCode());
         }
-
         return view(order, payment);
     }
 
@@ -133,9 +162,8 @@ public class CommerceService implements CommerceApi {
         return view(order, payment);
     }
 
-    @Transactional
     public CheckoutView confirmSandboxPix(String publicCode) {
-        if (!properties.demoMode() || properties.stripe().enabled()) {
+        if (!properties.demoMode() || !usesSandbox()) {
             throw ApiException.forbidden("A confirmação simulada de Pix está desligada.");
         }
         OrderEntity order = orders.findByPublicCode(publicCode)
@@ -145,74 +173,57 @@ public class CommerceService implements CommerceApi {
         if (!"PIX".equals(payment.getMethod())) {
             throw ApiException.badRequest("NOT_PIX", "Este pedido não é Pix.");
         }
-        if ("PAID".equals(order.getStatus())) {
-            return view(order, payment);
+        if (!order.isPaid()) {
+            webhookClient.dispatch(payment.getProviderRef(), "payment.paid", order.getPublicCode());
         }
-        dispatchAfterCommit(payment.getProviderRef(), "payment.paid", order.getPublicCode());
         return view(order, payment);
     }
 
-    private void dispatchAfterCommit(String providerRef, String type, String orderCode) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            webhookClient.dispatch(providerRef, type, orderCode);
-                        }
-                    }
-            );
-        } else {
-            webhookClient.dispatch(providerRef, type, orderCode);
-        }
+    private boolean usesSandbox() {
+        return "sandbox".equals(paymentGateway.providerName());
+    }
+
+    private OrderEntity lockOrder(UUID orderId) {
+        return orders.lockById(orderId).orElseThrow(() -> ApiException.notFound("Pedido não encontrado."));
     }
 
     @Override
     @Transactional
-    public void applyPaymentEvent(String provider, String providerRef, String status, String eventId) {
-        PaymentEntity payment = payments.findByProviderRef(providerRef)
+    public void applyPaymentEvent(String provider, String providerRef, String eventType) {
+        PaymentEntity payment = payments.findByProviderAndProviderRef(provider, providerRef)
                 .orElseThrow(() -> ApiException.notFound("Pagamento do webhook não encontrado."));
-        OrderEntity order = orders.findById(payment.getOrderId())
-                .orElseThrow(() -> ApiException.notFound("Pedido do webhook não encontrado."));
-        if ("PAID".equals(order.getStatus()) && "payment.paid".equals(status)) {
+        OrderEntity order = lockOrder(payment.getOrderId());
+        if (order.isPaid()) {
+            // Paid is final. Providers do not guarantee order, so an older failure can arrive later.
             return;
         }
-        if ("payment.paid".equals(status) || "PAID".equals(status)) {
-            payment.mark("PAID", clock.instant());
-            order.markPaid(clock.instant());
-            String payload = jsonMapper.writeValueAsString(new PurchasePayload(
-                    order.getId(),
-                    order.getPublicCode(),
-                    order.getCustomerName(),
-                    order.getCustomerEmail(),
-                    order.getAmountCents(),
-                    order.getCurrency(),
-                    order.getPaymentMethod(),
-                    order.getDemoScenario()
-            ));
-            outbox.enqueue("payment.paid:" + order.getId(), "payment.paid", payload, order.getPublicCode());
-        } else if ("payment.failed".equals(status) || "FAILED".equals(status)) {
-            payment.mark("FAILED", clock.instant());
-            order.markFailed();
+        Instant now = clock.instant();
+        switch (eventType) {
+            case "payment.paid" -> {
+                payment.mark("PAID", now);
+                order.markPaid(now);
+                enqueuePurchase(order);
+            }
+            case "payment.failed" -> {
+                payment.mark("FAILED", now);
+                order.markFailed();
+            }
+            default -> throw new IllegalArgumentException("Unsupported payment event: " + eventType);
         }
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public OrderSnapshot requireOrder(UUID orderId) {
-        return toOrder(orders.findById(orderId).orElseThrow(() -> ApiException.notFound("Pedido não encontrado.")));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public OrderSnapshot requireOrderByCode(String publicCode) {
-        return toOrder(orders.findByPublicCode(publicCode).orElseThrow(() -> ApiException.notFound("Pedido não encontrado.")));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public LeadSnapshot requireLead(UUID leadId) {
-        return toLead(leads.findById(leadId).orElseThrow(() -> ApiException.notFound("Lead não encontrado.")));
+    private void enqueuePurchase(OrderEntity order) {
+        String payload = jsonMapper.writeValueAsString(new PurchasePayload(
+                order.getId(),
+                order.getPublicCode(),
+                order.getCustomerName(),
+                order.getCustomerEmail(),
+                order.getAmountCents(),
+                order.getCurrency(),
+                order.getPaymentMethod(),
+                order.getDemoScenario()
+        ));
+        outbox.enqueue("payment.paid:" + order.getId(), "payment.paid", payload, order.getPublicCode());
     }
 
     @Override
@@ -235,12 +246,6 @@ public class CommerceService implements CommerceApi {
     @Override
     public long paidOrderCount() {
         return orders.countByStatus("PAID");
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<OrderSnapshot> recentOrders() {
-        return orders.findTop8ByOrderByCreatedAtDesc().stream().map(this::toOrder).toList();
     }
 
     private CheckoutView view(OrderEntity order, PaymentEntity payment) {
@@ -304,7 +309,7 @@ public class CommerceService implements CommerceApi {
             String currency,
             String paymentStatus,
             String pixCopyPaste,
-            java.time.Instant pixExpiresAt,
+            Instant pixExpiresAt,
             String cardBrand,
             String cardLast4,
             boolean demoMode

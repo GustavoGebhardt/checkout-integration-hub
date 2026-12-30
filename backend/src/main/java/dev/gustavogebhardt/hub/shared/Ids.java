@@ -22,8 +22,4 @@ public final class Ids {
         }
         return new String(chars);
     }
-
-    public static String token() {
-        return "tok_" + UUID.randomUUID().toString().replace("-", "");
-    }
 }

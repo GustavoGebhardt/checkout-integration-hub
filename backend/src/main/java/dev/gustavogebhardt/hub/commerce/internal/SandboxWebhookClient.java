@@ -28,9 +28,6 @@ public class SandboxWebhookClient {
     }
 
     public void dispatch(String providerRef, String type, String orderCode) {
-        if (!"sandbox".equals(providerNameSafe())) {
-            return;
-        }
         try {
             String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "");
             String payload = jsonMapper.writeValueAsString(new SandboxEvent(eventId, type, providerRef, orderCode));
@@ -49,10 +46,6 @@ public class SandboxWebhookClient {
         } catch (Exception ex) {
             log.warn("Sandbox webhook dispatch failed: {}", ex.getMessage());
         }
-    }
-
-    private String providerNameSafe() {
-        return properties.stripe().enabled() ? "stripe" : "sandbox";
     }
 
     public record SandboxEvent(String id, String type, String providerRef, String orderCode) {

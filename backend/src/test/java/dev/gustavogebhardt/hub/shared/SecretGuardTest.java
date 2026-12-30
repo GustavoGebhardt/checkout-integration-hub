@@ -25,4 +25,12 @@ class SecretGuardTest {
         assertThatCode(() -> SecretGuard.requireSecret("JWT_SECRET", "hosted-demo-jwt-secret-value-32b", false, 32))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    void refusesAStripeKeyWithoutItsWebhookSecret() {
+        assertThatThrownBy(() -> SecretGuard.requireStripeWebhookSecret(new HubProperties.Stripe("sk_test_x", "pk_test_x", "")))
+                .hasMessageContaining("STRIPE_WEBHOOK_SECRET");
+        assertThatCode(() -> SecretGuard.requireStripeWebhookSecret(new HubProperties.Stripe("", "", "")))
+                .doesNotThrowAnyException();
+    }
 }

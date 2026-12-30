@@ -11,6 +11,8 @@ import java.util.UUID;
 @Table(name = "integration_attempts")
 public class IntegrationAttemptEntity {
 
+    static final String STARTED = "STARTED";
+
     @Id
     private UUID id;
 
@@ -39,7 +41,7 @@ public class IntegrationAttemptEntity {
         this.id = id;
         this.eventId = eventId;
         this.attemptNumber = attemptNumber;
-        this.status = "STARTED";
+        this.status = STARTED;
         this.startedAt = startedAt;
     }
 
@@ -52,6 +54,10 @@ public class IntegrationAttemptEntity {
         this.status = "FAILED";
         this.errorMessage = error;
         this.finishedAt = finishedAt;
+    }
+
+    public boolean isOpen() {
+        return STARTED.equals(status);
     }
 
     public UUID getId() {

@@ -74,6 +74,11 @@ public class OutboxMessage {
         this.attempts = this.attempts + 1;
     }
 
+    public void requeue() {
+        this.status = "PENDING";
+        this.publishedAt = null;
+    }
+
     public void markAttempt() {
         this.attempts = this.attempts + 1;
     }

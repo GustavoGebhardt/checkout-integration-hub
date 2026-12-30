@@ -3,7 +3,7 @@ package dev.gustavogebhardt.hub.fulfillment.internal;
 import dev.gustavogebhardt.hub.fulfillment.InvoiceIssuer;
 import dev.gustavogebhardt.hub.shared.Ids;
 import java.time.Clock;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -23,10 +23,10 @@ public class SimulatedInvoiceIssuer implements InvoiceIssuer {
     @Override
     @Transactional
     public void issue(UUID orderId, String orderCode, String customerName, String customerEmail, int amountCents, String currency) {
-        if (invoices.findByOrderId(orderId).isPresent()) {
+        if (invoices.existsByOrderId(orderId)) {
             return;
         }
-        String number = "NF-" + clock.instant().atZone(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-" + orderCode;
+        String number = "NF-" + clock.instant().atZone(ZoneId.of("America/Sao_Paulo")).format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-" + orderCode;
         String body = """
                 Recibo de demonstração
                 Pedido: %s

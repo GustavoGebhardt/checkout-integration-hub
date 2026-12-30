@@ -4,19 +4,32 @@ export type SandboxToken = {
   last4: string;
 };
 
+export type CardField = "number" | "cvv" | "expiry" | "holder";
+
+/** Says which field is wrong; the page has the words, in the language of the reader. */
+export class CardError extends Error {
+  field: CardField;
+
+  constructor(field: CardField) {
+    super(`Invalid card ${field}`);
+    this.field = field;
+  }
+}
+
+/** Runs in the browser, so the card number never reaches the API. */
 export function createSandboxToken(input: { holder: string; number: string; expiry: string; cvv: string }): SandboxToken {
   const digits = input.number.replace(/\D/g, "");
   if (!luhn(digits)) {
-    throw new Error("Número de cartão inválido.");
+    throw new CardError("number");
   }
   if (!/^\d{3,4}$/.test(input.cvv)) {
-    throw new Error("CVV inválido.");
+    throw new CardError("cvv");
   }
   if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(input.expiry)) {
-    throw new Error("Validade inválida. Use MM/AA.");
+    throw new CardError("expiry");
   }
   if (!input.holder.trim()) {
-    throw new Error("Informe o nome no cartão.");
+    throw new CardError("holder");
   }
   const last4 = digits.slice(-4);
   const brand = digits.startsWith("4") ? "visa" : digits.startsWith("5") ? "mastercard" : "card";

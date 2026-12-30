@@ -30,7 +30,8 @@ public class CardDataFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
+        // The decoded path, as the controllers see it. The raw URI would let /api/%63heckout through.
+        String path = request.getServletPath();
         return !("POST".equals(request.getMethod()) && (path.equals("/api/checkout") || path.startsWith("/api/sandbox/")));
     }
 
@@ -41,7 +42,10 @@ public class CardDataFilter extends OncePerRequestFilter {
         if (containsCardData(body)) {
             response.setStatus(400);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getWriter().write("{\"error\":{\"code\":\"CARD_DATA_REJECTED\",\"message\":\"Número de cartão e CVV não são aceitos pela API.\"}}");
+            jsonMapper.writeValue(
+                    response.getOutputStream(),
+                    ErrorBody.of("CARD_DATA_REJECTED", "Número de cartão e CVV não são aceitos pela API.")
+            );
             return;
         }
         filterChain.doFilter(new CachedBodyRequest(request, body), response);
@@ -57,7 +61,7 @@ public class CardDataFilter extends OncePerRequestFilter {
         }
         try {
             JsonNode node = jsonMapper.readTree(body);
-            return node.has("number") || node.has("cvv") || node.has("cardNumber") || node.has("pan");
+            return node.findValue("number") != null;
         } catch (Exception ex) {
             return false;
         }

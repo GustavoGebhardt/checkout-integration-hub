@@ -50,7 +50,7 @@ public class CommerceController {
 
     public record LeadRequest(
             @NotBlank @Size(max = 120) String name,
-            @NotBlank @Email String email,
+            @NotBlank @Email @Size(max = 180) String email,
             @Size(max = 40) String phone,
             @AssertTrue(message = "É preciso autorizar o contato.") boolean consent
     ) {
@@ -58,7 +58,7 @@ public class CommerceController {
 
     public record CheckoutRequest(
             @NotBlank @Size(max = 120) String name,
-            @NotBlank @Email String email,
+            @NotBlank @Email @Size(max = 180) String email,
             @Size(max = 20) String document,
             @NotBlank String method,
             String paymentToken,

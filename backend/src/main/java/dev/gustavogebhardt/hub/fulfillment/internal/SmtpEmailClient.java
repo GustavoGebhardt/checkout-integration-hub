@@ -29,6 +29,10 @@ public class SmtpEmailClient implements EmailClient {
             props.put("mail.smtp.port", String.valueOf(properties.integrations().smtpPort()));
             props.put("mail.smtp.auth", "true");
             props.put("mail.smtp.starttls.enable", "true");
+            // JavaMail waits forever by default, which would block the consumer thread.
+            props.put("mail.smtp.connectiontimeout", "5000");
+            props.put("mail.smtp.timeout", "8000");
+            props.put("mail.smtp.writetimeout", "8000");
             Session session = Session.getInstance(props);
             MimeMessage message = new MimeMessage(session);
             message.setFrom(new InternetAddress(properties.integrations().emailFrom()));

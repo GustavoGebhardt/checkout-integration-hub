@@ -9,7 +9,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -19,9 +22,11 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnExpression("T(org.springframework.util.StringUtils).hasText('${hub.stripe.secret-key:}')")
 public class StripePaymentGateway implements PaymentGateway {
 
+    private static final Logger log = LoggerFactory.getLogger(StripePaymentGateway.class);
+
     private final HubProperties properties;
     private final JsonMapper jsonMapper;
-    private final HttpClient httpClient = HttpClient.newHttpClient();
+    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     public StripePaymentGateway(HubProperties properties, JsonMapper jsonMapper) {
         this.properties = properties;
@@ -31,14 +36,6 @@ public class StripePaymentGateway implements PaymentGateway {
     @Override
     public String providerName() {
         return "stripe";
-    }
-
-    @Override
-    public CardToken tokenize(CardInput card) {
-        throw ApiException.badRequest(
-                "TOKENIZE_NOT_SUPPORTED",
-                "No modo Stripe o cartão é tokenizado pelo Stripe.js. Esta API não recebe número de cartão."
-        );
     }
 
     @Override
@@ -71,6 +68,7 @@ public class StripePaymentGateway implements PaymentGateway {
         try {
             String basic = Base64.getEncoder().encodeToString((properties.stripe().secretKey() + ":").getBytes(StandardCharsets.UTF_8));
             HttpRequest request = HttpRequest.newBuilder(URI.create("https://api.stripe.com" + path))
+                    .timeout(Duration.ofSeconds(15))
                     .header("Authorization", "Basic " + basic)
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(form))
@@ -78,8 +76,8 @@ public class StripePaymentGateway implements PaymentGateway {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             JsonNode node = jsonMapper.readTree(response.body());
             if (response.statusCode() >= 400) {
-                String message = node.path("error").path("message").asString("Falha no provedor de pagamento.");
-                throw ApiException.badRequest("PAYMENT_PROVIDER", message);
+                log.warn("Stripe returned {}: {}", response.statusCode(), node.path("error").path("message").asString(""));
+                throw ApiException.badRequest("PAYMENT_PROVIDER", customerMessage(node));
             }
             return node;
         } catch (ApiException ex) {
@@ -87,6 +85,13 @@ public class StripePaymentGateway implements PaymentGateway {
         } catch (Exception ex) {
             throw ApiException.badRequest("PAYMENT_PROVIDER", "Não foi possível falar com o provedor de pagamento.");
         }
+    }
+
+    /** Only card errors are written for the buyer. Others can describe keys or configuration. */
+    static String customerMessage(JsonNode body) {
+        JsonNode error = body.path("error");
+        String fallback = "Não foi possível concluir o pagamento.";
+        return "card_error".equals(error.path("type").asString("")) ? error.path("message").asString(fallback) : fallback;
     }
 
     private static String url(String value) {

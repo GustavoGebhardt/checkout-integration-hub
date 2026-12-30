@@ -41,6 +41,9 @@ public class IntegrationEventEntity {
     @Column(name = "last_error", columnDefinition = "TEXT")
     private String lastError;
 
+    @Column(name = "failed_step")
+    private String failedStep;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -114,6 +117,10 @@ public class IntegrationEventEntity {
         return lastError;
     }
 
+    public String getFailedStep() {
+        return failedStep;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -135,21 +142,24 @@ public class IntegrationEventEntity {
     public void markProcessed(Instant now) {
         this.status = "PROCESSED";
         this.lastError = null;
+        this.failedStep = null;
         this.nextAttemptAt = null;
         this.updatedAt = now;
         this.completedAt = now;
     }
 
-    public void markRetry(String error, Instant nextAttempt, Instant now) {
+    public void markRetry(String error, String step, Instant nextAttempt, Instant now) {
         this.status = "RETRYING";
         this.lastError = error;
+        this.failedStep = step;
         this.nextAttemptAt = nextAttempt;
         this.updatedAt = now;
     }
 
-    public void markDead(String error, Instant now) {
+    public void markDead(String error, String step, Instant now) {
         this.status = "DEAD";
         this.lastError = error;
+        this.failedStep = step;
         this.nextAttemptAt = null;
         this.updatedAt = now;
         this.completedAt = now;
@@ -160,6 +170,10 @@ public class IntegrationEventEntity {
         this.attemptCount = 0;
         this.nextAttemptAt = now;
         this.completedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void touch(Instant now) {
         this.updatedAt = now;
     }
 }
